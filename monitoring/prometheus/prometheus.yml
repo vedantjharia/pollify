@@ -1,0 +1,28 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  - job_name: 'user-service'
+    metrics_path: '/metrics'
+    static_configs:
+      - targets: ['user-service:4001']
+
+  - job_name: 'poll-service'
+    metrics_path: '/metrics'
+    static_configs:
+      - targets: ['poll-service:4002']
+
+  - job_name: 'voting-service'
+    metrics_path: '/metrics'
+    static_configs:
+      - targets: ['voting-service:4003']
+
+  - job_name: 'results-service'
+    metrics_path: '/metrics'
+    static_configs:
+      - targets: ['results-service:4004']

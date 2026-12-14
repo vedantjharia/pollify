@@ -1,0 +1,201 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pollify-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pollify}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pollify_dev_password_change_me}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pollify}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pollify-net
+
+  user-service:
+    build:
+      context: ./services/user-service
+    image: pollify/user-service:${APP_VERSION:-1.0.0}
+    container_name: pollify-user-service
+    environment:
+      PORT: 4001
+      NODE_ENV: production
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pollify}:${POSTGRES_PASSWORD:-pollify_dev_password_change_me}@postgres:5432/pollify_users
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_minimum_32_chars}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4001/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pollify-net
+
+  poll-service:
+    build:
+      context: ./services/poll-service
+    image: pollify/poll-service:${APP_VERSION:-1.0.0}
+    container_name: pollify-poll-service
+    environment:
+      PORT: 4002
+      NODE_ENV: production
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pollify}:${POSTGRES_PASSWORD:-pollify_dev_password_change_me}@postgres:5432/pollify_polls
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_minimum_32_chars}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4002/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pollify-net
+
+  voting-service:
+    build:
+      context: ./services/voting-service
+    image: pollify/voting-service:${APP_VERSION:-1.0.0}
+    container_name: pollify-voting-service
+    environment:
+      PORT: 4003
+      NODE_ENV: production
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pollify}:${POSTGRES_PASSWORD:-pollify_dev_password_change_me}@postgres:5432/pollify_votes
+      POLL_SERVICE_URL: http://poll-service:4002
+      JWT_SECRET: ${JWT_SECRET:-dev_jwt_secret_change_in_production_minimum_32_chars}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      poll-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4003/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pollify-net
+
+  results-service:
+    build:
+      context: ./services/results-service
+    image: pollify/results-service:${APP_VERSION:-1.0.0}
+    container_name: pollify-results-service
+    environment:
+      PORT: 4004
+      NODE_ENV: production
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+      GIT_SHA: ${GIT_SHA:-local-dev}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pollify}:${POSTGRES_PASSWORD:-pollify_dev_password_change_me}@postgres:5432/pollify_results
+      USER_SERVICE_URL: http://user-service:4001
+      POLL_SERVICE_URL: http://poll-service:4002
+      VOTING_SERVICE_URL: http://voting-service:4003
+      PROMETHEUS_URL: http://prometheus:9090
+      GITHUB_REPO: ${GITHUB_REPO:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      poll-service:
+        condition: service_healthy
+      voting-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4004/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pollify-net
+
+  frontend:
+    build:
+      context: ./frontend
+    image: pollify/frontend:${APP_VERSION:-1.0.0}
+    container_name: pollify-frontend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pollify-net
+
+  gateway:
+    build:
+      context: ./gateway
+    image: pollify/gateway:${APP_VERSION:-1.0.0}
+    container_name: pollify-gateway
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      frontend:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      poll-service:
+        condition: service_healthy
+      voting-service:
+        condition: service_healthy
+      results-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pollify-net
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: pollify-prometheus
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - pollify-net
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: pollify-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - pollify-net
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  pollify-net:
+    driver: bridge

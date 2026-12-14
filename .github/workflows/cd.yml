@@ -1,0 +1,77 @@
+name: CD Deployment & Rollback
+
+on:
+  workflow_run:
+    workflows: ['Docker Build, Scan & Publish']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: 'Target deployment runtime (compose or kubernetes)'
+        required: true
+        default: 'compose'
+        type: choice
+        options:
+          - compose
+          - kubernetes
+      image_tag:
+        description: 'Image tag to deploy or rollback to (e.g., sha-abc1234 or latest)'
+        required: true
+        default: 'latest'
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy Pollify
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    # Use [self-hosted, pollify] when a local self-hosted runner is registered.
+    # Falls back to ubuntu-latest for CI validation if no self-hosted runner is attached.
+    runs-on: ${{ vars.USE_SELF_HOSTED_RUNNER == 'true' && 'self-hosted' || 'ubuntu-latest' }}
+    environment: production
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine target image tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "image_tag=${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "image_tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy with Docker Compose (Self-Hosted Runner)
+        if: >-
+          vars.USE_SELF_HOSTED_RUNNER == 'true' &&
+          (inputs.deploy_target == 'compose' || github.event_name == 'workflow_run')
+        env:
+          APP_VERSION: ${{ steps.tag.outputs.image_tag }}
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          docker compose pull || true
+          docker compose up -d --build
+          chmod +x scripts/smoke-test.sh
+          ./scripts/smoke-test.sh
+
+      - name: Deploy with Kubernetes (Self-Hosted Runner)
+        if: vars.USE_SELF_HOSTED_RUNNER == 'true' && inputs.deploy_target == 'kubernetes'
+        run: |
+          kubectl apply -f kubernetes/namespace.yaml
+          kubectl apply -f kubernetes/
+          kubectl rollout status deployment/user-service -n pollify --timeout=120s
+          kubectl rollout status deployment/poll-service -n pollify --timeout=120s
+          kubectl rollout status deployment/voting-service -n pollify --timeout=120s
+          kubectl rollout status deployment/results-service -n pollify --timeout=120s
+
+      - name: Deployment Status Summary (No Self-Hosted Runner Configured)
+        if: vars.USE_SELF_HOSTED_RUNNER != 'true'
+        run: |
+          echo "CD workflow verified for tag: ${{ steps.tag.outputs.image_tag }}"
+          echo "To enable live local deployment, configure a GitHub self-hosted runner and set repository variable USE_SELF_HOSTED_RUNNER=true."
