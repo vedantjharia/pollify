@@ -68,7 +68,7 @@ router.get('/:id', async (req: AuthenticatedRequest, res: Response) => {
 router.post('/', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   const parsed = createPollSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid poll data' });
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid poll data' });
     return;
   }
 

@@ -30,7 +30,7 @@ function signToken(payload: { id: string; username: string; email: string; role:
 router.post('/register', async (req: AuthenticatedRequest, res: Response) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid registration data' });
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data' });
     return;
   }
 

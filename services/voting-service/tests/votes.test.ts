@@ -17,8 +17,8 @@ const mockedQuery = pool.query as jest.Mock;
 
 describe('Voting Service API', () => {
   const app = createApp();
-  const pollId = '22222222-2222-2222-2222-222222222222';
-  const optionId = '33333333-3333-3333-3333-333333333333';
+  const pollId = '22222222-2222-4222-8222-222222222222';
+  const optionId = '33333333-3333-4333-8333-333333333333';
   const token = jwt.sign(
     { id: '11111111-1111-1111-1111-111111111111', username: 'alice', email: 'a@b.com', role: 'user' },
     config.jwtSecret

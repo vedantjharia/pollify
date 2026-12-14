@@ -7,7 +7,7 @@ RUN rm /etc/nginx/conf.d/default.conf && \
 
 COPY nginx.conf /etc/nginx/nginx.conf
 
-USER nginx
+USER 101
 EXPOSE 8080
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
