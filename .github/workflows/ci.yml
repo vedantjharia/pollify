@@ -5,6 +5,11 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -49,12 +54,14 @@ jobs:
 
       - name: Run Tests
         working-directory: ${{ matrix.component.dir }}
-        run: npm test -- --ci --reporters=default 2>&1 | tee test-report.txt
+        shell: bash
+        run: set -o pipefail; npm test 2>&1 | tee test-report.txt
         if: matrix.component.name != 'frontend'
 
       - name: Run Frontend Tests
         working-directory: ${{ matrix.component.dir }}
-        run: npm test 2>&1 | tee test-report.txt
+        shell: bash
+        run: set -o pipefail; npm test 2>&1 | tee test-report.txt
         if: matrix.component.name == 'frontend'
 
       - name: Build TypeScript / Bundle
